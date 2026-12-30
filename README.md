@@ -186,13 +186,7 @@ service firebase.storage {
 3. Import your `droproom` repository.
 4. Framework Preset will auto-detect as **Vite**.
 5. Expand **Environment Variables** and add all the keys from your `.env`:
-   - `VITE_FIREBASE_API_KEY`
-   - `VITE_FIREBASE_AUTH_DOMAIN`
-   - `VITE_FIREBASE_DATABASE_URL`
-   - `VITE_FIREBASE_PROJECT_ID`
-   - `VITE_FIREBASE_STORAGE_BUCKET`
-   - `VITE_FIREBASE_MESSAGING_SENDER_ID`
-   - `VITE_FIREBASE_APP_ID`
+ .......
 6. Click **Deploy**. Vercel will build and assign you a free production HTTPS link (`https://droproom.vercel.app`).
 
 #### Option B: Deploy using Vercel CLI
