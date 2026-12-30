@@ -10,13 +10,6 @@ import {
   serverTimestamp
 } from 'firebase/database';
 import {
-  ref as sRef,
-  uploadBytesResumable,
-  getDownloadURL,
-  deleteObject,
-  listAll
-} from 'firebase/storage';
-import {
   Sun,
   Moon,
   Share2,
@@ -33,7 +26,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 
-import { rtdb, storage, ensureAuth, isFirebaseConfigured } from './firebase';
+import { rtdb, ensureAuth, isFirebaseConfigured } from './firebase';
 import { getDeviceDetails, generateRoomCode, detectSnippetType } from './utils/helpers';
 import PresenceBar from './components/PresenceBar';
 import SharingInput from './components/SharingInput';
@@ -301,7 +294,7 @@ export default function App() {
     }
   };
 
-  // Actions: Exit Room (leave presence without wiping others)
+  // Actions: Exit Room
   const exitRoomLocal = () => {
     if (rtdb && roomId) {
       const presenceRef = ref(rtdb, `rooms/${roomId}/presence/${clientInfo.clientId}`);
@@ -315,7 +308,7 @@ export default function App() {
     window.history.pushState({}, '', window.location.pathname);
   };
 
-  // Actions: Destroy Room (Wipe all data & storage files)
+  // Actions: Destroy Room
   const destroyRoom = async (silent = false) => {
     if (!roomId) return;
     if (!silent && !window.confirm('Are you sure you want to destroy this room? All shared files, messages and presence data will be permanently wiped for everyone.')) {
@@ -324,19 +317,6 @@ export default function App() {
 
     try {
       await ensureAuth();
-
-      // Delete storage files under rooms/{roomId}/
-      if (storage) {
-        try {
-          const roomStorageFolder = sRef(storage, `rooms/${roomId}`);
-          const listRes = await listAll(roomStorageFolder);
-          await Promise.all(listRes.items.map((item) => deleteObject(item)));
-        } catch (storageErr) {
-          console.warn('Storage wipe notice:', storageErr);
-        }
-      }
-
-      // Delete Database room tree
       if (rtdb) {
         await remove(ref(rtdb, `rooms/${roomId}`));
       }
@@ -369,60 +349,46 @@ export default function App() {
     }
   };
 
-  // Upload Files to Firebase Storage
+  // Convert Files to Base64 and Store in Realtime Database (Max 8MB limit)
   const uploadFiles = async (filesList) => {
     if (!roomId || !roomActive || !filesList || filesList.length === 0) return;
-    if (!storage) {
-      notify('Firebase Storage is not enabled or configured.', 'error');
-      return;
-    }
 
     try {
       await ensureAuth();
       setUploading(true);
 
       for (const file of filesList) {
-        // Enforce 50MB limit per file
-        if (file.size > 50 * 1024 * 1024) {
-          notify(`File ${file.name} exceeds 50MB limit.`, 'error');
+        // Enforce 8MB limit for Base64 in RTDB
+        if (file.size > 8 * 1024 * 1024) {
+          notify(`File ${file.name} exceeds 8MB RTDB limit.`, 'error');
           continue;
         }
 
-        const safeFileName = `${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-        const filePath = `rooms/${roomId}/${safeFileName}`;
-        const fileStorageRef = sRef(storage, filePath);
+        setUploadProgress(20);
 
-        const uploadTask = uploadBytesResumable(fileStorageRef, file, {
-          contentType: file.type || 'application/octet-stream',
+        const base64Data = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = (error) => reject(error);
+          reader.readAsDataURL(file);
         });
 
-        await new Promise((resolve, reject) => {
-          uploadTask.on(
-            'state_changed',
-            (snapshot) => {
-              const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
-              setUploadProgress(progress);
-            },
-            (error) => reject(error),
-            async () => {
-              const downloadUrl = await getDownloadURL(uploadTask.snapshot.ref);
-              const itemsRef = ref(rtdb, `rooms/${roomId}/items`);
-              const newItemRef = push(itemsRef);
-              await set(newItemRef, {
-                type: 'file',
-                fileName: file.name,
-                fileSize: file.size,
-                mimeType: file.type || 'application/octet-stream',
-                fileUrl: downloadUrl,
-                storagePath: filePath,
-                senderId: clientInfo.clientId,
-                senderName: clientInfo.deviceName,
-                createdAt: Date.now(),
-              });
-              resolve();
-            }
-          );
+        setUploadProgress(80);
+
+        const itemsRef = ref(rtdb, `rooms/${roomId}/items`);
+        const newItemRef = push(itemsRef);
+        await set(newItemRef, {
+          type: 'file',
+          fileName: file.name,
+          fileSize: file.size,
+          mimeType: file.type || 'application/octet-stream',
+          fileUrl: base64Data,
+          senderId: clientInfo.clientId,
+          senderName: clientInfo.deviceName,
+          createdAt: Date.now(),
         });
+
+        setUploadProgress(100);
       }
 
       notify('File(s) shared successfully!', 'success');
@@ -436,16 +402,9 @@ export default function App() {
   };
 
   // Delete Individual Item
-  const handleDeleteItem = async (itemId, storagePath) => {
+  const handleDeleteItem = async (itemId) => {
     try {
       await ensureAuth();
-      if (storagePath && storage) {
-        try {
-          await deleteObject(sRef(storage, storagePath));
-        } catch (e) {
-          console.warn('Storage item already removed:', e);
-        }
-      }
       if (rtdb && roomId) {
         await remove(ref(rtdb, `rooms/${roomId}/items/${itemId}`));
       }
@@ -473,7 +432,7 @@ export default function App() {
           </div>
           <h2 className="text-3xl font-extrabold tracking-tight">Drop files to share instantly</h2>
           <p className="text-blue-100 mt-2 text-sm max-w-md">
-            Any image, document, ZIP, or code file will be sent directly to everyone in room #{roomId}.
+            Any image, document, or code file up to 8MB will be sent directly via database to room #{roomId}.
           </p>
         </div>
       )}
@@ -509,7 +468,7 @@ export default function App() {
                 Drop<span className="text-blue-600 dark:text-blue-400">Room</span>
               </span>
               <span className="hidden sm:inline-block ml-2 text-[11px] font-semibold uppercase px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800">
-                Peer Ephemeral
+                DB-Driven
               </span>
             </div>
           </div>
@@ -578,7 +537,7 @@ export default function App() {
           <div className="py-8 sm:py-16 max-w-2xl mx-auto text-center space-y-8 animate-fade-up">
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-medium bg-blue-50 dark:bg-blue-950/70 text-blue-600 dark:text-blue-400 border border-blue-200/80 dark:border-blue-800">
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Zero-login &bull; End-to-end Ephemeral &bull; 6-Digit Rooms</span>
+              <span>Zero-login &bull; DB-Driven Files &bull; 6-Digit Rooms</span>
             </div>
 
             <div>
@@ -586,7 +545,7 @@ export default function App() {
                 Fast Real-Time Sharing across any device.
               </h1>
               <p className="mt-3 text-slate-600 dark:text-slate-400 text-base sm:text-lg">
-                Snapdrop convenience combined with persistent 6-digit room codes. Share links, code, clips, and high-res files instantly without downloading an app.
+                Snapdrop convenience combined with persistent 6-digit room codes. Share links, code, clips, and files instantly via Realtime Database.
               </p>
             </div>
 
@@ -656,7 +615,7 @@ export default function App() {
               <div className="p-3.5 rounded-2xl bg-slate-100/70 dark:bg-slate-900/70 border border-slate-200/60 dark:border-slate-800/60">
                 <span className="text-xl">📁</span>
                 <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 mt-1">Files & Media</p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">PDF, ZIP, Video, Photos</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Up to 8MB via RTDB</p>
               </div>
               <div className="p-3.5 rounded-2xl bg-slate-100/70 dark:bg-slate-900/70 border border-slate-200/60 dark:border-slate-800/60">
                 <span className="text-xl">⏱️</span>
@@ -717,7 +676,7 @@ export default function App() {
                   <Share2 className="w-10 h-10 mx-auto mb-2 opacity-50" />
                   <p className="text-sm font-medium">Nothing shared yet in this room.</p>
                   <p className="text-xs mt-1">
-                    Send a text note, code snippet, link, or drop a file to share with connected devices.
+                    Send a text note, code snippet, link, or drop a file up to 8MB to share with connected devices.
                   </p>
                 </div>
               ) : (

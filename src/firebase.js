@@ -1,7 +1,6 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { getAuth, signInAnonymously } from 'firebase/auth';
 import { getDatabase } from 'firebase/database';
-import { getStorage } from 'firebase/storage';
 
 // Firebase configuration loaded securely from environment variables (Vite prefix VITE_)
 const firebaseConfig = {
@@ -26,10 +25,9 @@ const app = !getApps().length && isFirebaseConfigured
 
 export const auth = app ? getAuth(app) : null;
 export const rtdb = app ? getDatabase(app) : null;
-export const storage = app ? getStorage(app) : null;
 
 /**
- * Ensures anonymous authentication so Realtime Database and Storage rules
+ * Ensures anonymous authentication so Realtime Database rules
  * can safely verify request.auth without asking the user for login credentials.
  */
 export async function ensureAuth() {
