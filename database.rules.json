@@ -1,0 +1,30 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      ".read": false,
+      ".write": false,
+      "$roomId": {
+        ".read": "auth != null && $roomId.matches(/^[0-9]{6}$/)",
+        ".write": "auth != null && $roomId.matches(/^[0-9]{6}$/) && newData.val() == null",
+        "meta": {
+          ".write": "auth != null && $roomId.matches(/^[0-9]{6}$/) && (!data.exists() || newData.val() == null)",
+          ".validate": "newData.hasChildren(['createdAt', 'expiresAt']) && newData.child('createdAt').isNumber() && newData.child('expiresAt').isNumber() && newData.child('expiresAt').val() <= now + 3660000"
+        },
+        "presence": {
+          "$clientId": {
+            ".write": "auth != null && $roomId.matches(/^[0-9]{6}$/) && (newData.val() == null || root.child('rooms').child($roomId).child('meta/expiresAt').val() > now)",
+            ".validate": "newData.hasChildren(['name', 'device', 'joinedAt']) && newData.child('name').isString() && newData.child('name').val().length <= 60"
+          }
+        },
+        "items": {
+          "$itemId": {
+            ".write": "auth != null && $roomId.matches(/^[0-9]{6}$/) && (newData.val() == null || root.child('rooms').child($roomId).child('meta/expiresAt').val() > now)",
+            ".validate": "newData.hasChildren(['type', 'senderId', 'senderName', 'createdAt']) && (newData.child('type').val() == 'text' || newData.child('type').val() == 'link' || newData.child('type').val() == 'code' || newData.child('type').val() == 'file') && (!newData.child('content').exists() || (newData.child('content').isString() && newData.child('content').val().length <= 200000))"
+          }
+        }
+      }
+    }
+  }
+}

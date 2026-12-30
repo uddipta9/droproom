@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "installations": {
+    "59974df1c822d2937770dfd40fe84e51097706b3ac6532e06314fa28cd607187": {
+      "collectedAt": 1798661795198,
+      "context": {
+        "status": "resolved",
+        "source": "detected",
+        "runtime": "native",
+        "manager": "package-manager",
+        "packageManager": "unknown",
+        "packageManagerAssumed": false,
+        "global": "unknown"
+      }
+    }
+  }
+}
